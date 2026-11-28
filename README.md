@@ -1,48 +1,77 @@
 # live-chat-eval
 
-直播间 AI 主播对话评估框架。导入或实时模拟直播对话，对主播回复做规则评分与 LLM 裁判评分，生成综合报告。
+**AI dialogue evaluation framework with rule-based & LLM-judge scoring for live streaming quality assurance.**
+
+直播间 AI 主播对话评估框架。把真实聊天记录或弹幕剧本跑成会话，用规则分和 LLM 裁判分给每条主播回复打分，用来比较不同模型、人设和回复配置的效果。
+
+## ✨ 核心特性
+
+- **三种会话来源**：导入直播聊天记录（自动配对弹幕与回复）、弹幕剧本模拟、单人实时直播间（边聊边打分）
+- **可复现的模拟**：剧本模式跑在虚拟时钟上，可倍速、跳过等待、单步；模型调用的真实耗时计入虚拟时间
+- **规则分**：响应延迟、漏回弹幕、回复长度、重复度、AI 套话，全部确定性计算，不调用模型
+- **LLM 裁判**：逐条维度（去 AI 味、回应与逻辑、趣味性、人设一致性、性格遵从）+ 整场维度（整场一致性、互动节奏），1–5 分锚点描述；JSON 解析失败会把错误回给模型重试，可多次打分取平均
+- **综合指数**：规则分与 LLM 分按模板权重合成，评分模板可在界面编辑
+- **快照**：会话保存开播时的配置快照，评估保存当时的模板快照，改配置后旧分数不变
+- **多模型适配**：OpenAI 兼容 / Anthropic / Gemini / Ollama，自动识别接口格式
+
+## 🏗️ 系统架构
+
+```
+ Input                          Core (packages/core, pure logic, no DB)
+ ─────                          ───────────────────────────────────────
+ chat log (.md) ──► importers ──► pairing: reply ↔ danmu, latency,
+                                           proactive turns
+ danmu script  ──┐
+                 ├► LiveRoomEngine on SimClock
+ live (1 user) ──┘   (virtual clock for scripts, real time for live)
+                     danmu → decideReply → generate → record
+                              │
+                              ▼
+                         session + config snapshot
+                              │
+ Eval pipeline                ▼
+ ─────────────   rules (sync) ─► plan items (each turn + whole session)
+                 ─► LLM judge per item (serial; JSON-parse retry;
+                    optional multi-sample average)
+                 ─► summary updated after every item, pushed over SSE
+                 ─► composite index
+
+ Server: Hono + SSE · SQLite (Drizzle) · zod validation
+ Web:    React + Vite + Tailwind + shadcn/ui · TanStack Query
+```
+
+详细说明见 [docs/architecture.md](docs/architecture.md)。
+
+## 📊 项目现状
+
+- **端到端可用**：导入 / 模拟 / 实时三条路径都能生成会话并完成评估
+- **测试**：core 与 server 有 Vitest 单元测试，`pnpm typecheck` 覆盖全部包
+- **部署**：Docker Compose 与原生 Node 两种启动方式，附 doctor / smoke 自检脚本
+- **未做**：同一剧本 × 多套配置的对比实验，数据结构已支持，界面尚未提供
 
 版本：v0.1.0-rc.1 · [使用指南](docs/guide.md) · [部署说明](docs/deployment.md) · [故障排查](docs/troubleshooting.md)
 
----
+## 🚀 快速开始
 
-## 快速开始
+两种启动方式任选其一：
 
-### 方式一：本地 Node 启动（推荐技术用户）
-
-需要 [Node.js >= 22 LTS](https://nodejs.org/) 和网络（首次安装依赖时）。
+### 方式一：本地 Node 启动（推荐开发者）
 
 ```bash
-# 克隆仓库后，在项目根目录运行
 node scripts/launcher.mjs
 ```
 
-脚本会自动检测环境、安装 pnpm 和依赖、构建前端、启动服务，并打印访问地址。
+脚本自动处理环境检测、依赖安装、前端构建、服务启动。
 
-环境诊断：
-
-```bash
-node scripts/doctor.mjs
-```
-
-### 方式二：Docker Compose（推荐非 Node 用户 / 隔离环境）
-
-需要 [Docker Desktop](https://www.docker.com/products/docker-desktop/)（Windows / macOS）或 Docker Engine + Compose（Linux）。
+### 方式二：Docker Compose（推荐生产）
 
 ```bash
-# 首次启动（需要构建镜像，约 2-5 分钟）
 docker compose up --build
-
-# 之后启动
-docker compose up -d
-
-# 停止
-docker compose down
 ```
 
-启动后打开：**http://localhost:8787**
+启动后访问：**http://localhost:8787**
 
----
+更多详情见 [部署说明](docs/deployment.md)
 
 ## 配置
 
